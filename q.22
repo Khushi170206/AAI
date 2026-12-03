@@ -1,0 +1,90 @@
+/* Q22: N-Queens as a Constraint Satisfaction Problem (CSP)
+   Variables : Q[0..N-1]  -> queen in column i
+   Domains   : row 0..N-1 for every variable
+   Constraints (for every pair i != j): Q[i] != Q[j]  (no same row)
+                                        |Q[i]-Q[j]| != |i-j|  (no same diagonal)
+   Solver    : Backtracking + Forward Checking + MRV (Minimum Remaining Values) heuristic
+   Compile: gcc q22_nqueens_csp.c -o q22      Run: ./q22 [N]   (default N = 8) */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAXN 32
+int N, pos[MAXN], sol[MAXN], assigned[MAXN];
+int dom[MAXN][MAXN];     /* dom[j][r] > 0  => row r removed from domain of variable j */
+int sz[MAXN];            /* current domain size of each variable */
+long nodes, count;
+int find_all;
+
+/* Forward checking: after Q[v]=val, delete conflicting rows from unassigned variables.
+   Returns 0 if some domain becomes empty (dead end). */
+int forward(int v, int val) {
+    int ok = 1;
+    for (int j = 0; j < N; j++) {
+        if (assigned[j]) continue;
+        int d = abs(j - v);
+        for (int r = 0; r < N; r++)
+            if (r == val || abs(r - val) == d)
+                if (dom[j][r]++ == 0) sz[j]--;
+        if (sz[j] == 0) ok = 0;
+    }
+    return ok;
+}
+void restore(int v, int val) {            /* exact undo of forward() */
+    for (int j = 0; j < N; j++) {
+        if (assigned[j]) continue;
+        int d = abs(j - v);
+        for (int r = 0; r < N; r++)
+            if (r == val || abs(r - val) == d)
+                if (--dom[j][r] == 0) sz[j]++;
+    }
+}
+
+int solve(int placed) {                   /* returns 1 to stop (first solution found) */
+    if (placed == N) {
+        if (!count) memcpy(sol, pos, sizeof(pos));
+        count++;
+        return !find_all;
+    }
+    int v = -1;                           /* MRV: unassigned variable with smallest domain */
+    for (int j = 0; j < N; j++)
+        if (!assigned[j] && (v < 0 || sz[j] < sz[v])) v = j;
+
+    for (int r = 0; r < N; r++) {
+        if (dom[v][r]) continue;          /* value already pruned */
+        assigned[v] = 1; pos[v] = r; nodes++;
+        int ok = forward(v, r);
+        if (ok && solve(placed + 1)) { restore(v, r); assigned[v] = 0; return 1; }
+        restore(v, r);
+        assigned[v] = 0;
+    }
+    return 0;
+}
+
+void reset(void) {
+    memset(dom, 0, sizeof(dom)); memset(assigned, 0, sizeof(assigned));
+    for (int i = 0; i < N; i++) sz[i] = N;
+    nodes = count = 0;
+}
+
+int main(int argc, char **argv) {
+    N = argc > 1 ? atoi(argv[1]) : 8;
+    if (N < 1 || N > MAXN) { printf("N must be 1..%d\n", MAXN); return 1; }
+
+    reset(); find_all = 0; solve(0);
+    if (!count) { printf("No solution exists for N = %d\n", N); return 0; }
+
+    printf("N = %d  |  first solution (nodes explored: %ld)\n", N, nodes);
+    printf("Queen positions (column -> row): ");
+    for (int c = 0; c < N; c++) printf("(%d,%d) ", c + 1, sol[c] + 1);
+    printf("\n\n");
+    for (int r = 0; r < N; r++) {
+        for (int c = 0; c < N; c++) printf("%c ", sol[c] == r ? 'Q' : '.');
+        printf("\n");
+    }
+    if (N <= 12) {                        /* count all solutions for verification */
+        reset(); find_all = 1; solve(0);
+        printf("\nTotal solutions for N = %d : %ld\n", N, count);
+    }
+    return 0;
+}
