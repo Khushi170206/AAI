@@ -1,0 +1,103 @@
+/* Q23: GA for delivery route (TSP). Chromosome = permutation of customers 1..N.
+   Selection: tournament | Crossover: Order Crossover (OX) | Mutation: swap + inversion
+   Compile: gcc q23_delivery_route.c -o q23 -lm      Run: ./q23
+   Fitness history is saved to q23_fitness.csv (plot with gnuplot, see bottom). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <string.h>
+
+#define N 10          /* customers (warehouse = index 0) */
+#define POP 100
+#define GEN 200
+#define TK 5          /* tournament size */
+#define PC 0.9        /* crossover rate */
+#define PM 0.2        /* mutation rate */
+#define ELITE 2
+
+double X[N+1] = {50,20,35,80,90,75,60,30,10,15,65};
+double Y[N+1] = {50,80,65,85,60,30,10,20,35,55,70};
+double D[N+1][N+1];
+
+typedef struct { int g[N]; double d; } Ind;
+
+int    ri(int n) { return rand() % n; }
+double rf(void)  { return rand() / (RAND_MAX + 1.0); }
+
+double route_len(const int *g) {            /* warehouse -> route -> warehouse */
+    double s = D[0][g[0]] + D[g[N-1]][0];
+    for (int i = 0; i < N-1; i++) s += D[g[i]][g[i+1]];
+    return s;
+}
+void evaluate(Ind *a) { a->d = route_len(a->g); }   /* fitness = 1/distance */
+
+void random_ind(Ind *a) {                   /* random permutation (Fisher-Yates) */
+    for (int i = 0; i < N; i++) a->g[i] = i + 1;
+    for (int i = N-1; i > 0; i--) { int j = ri(i+1), t = a->g[i]; a->g[i] = a->g[j]; a->g[j] = t; }
+    evaluate(a);
+}
+int tournament(Ind *p) {
+    int b = ri(POP);
+    for (int k = 1; k < TK; k++) { int c = ri(POP); if (p[c].d < p[b].d) b = c; }
+    return b;
+}
+void order_crossover(const Ind *p1, const Ind *p2, Ind *c) {
+    int a = ri(N), b = ri(N), used[N+1] = {0};
+    if (a > b) { int t = a; a = b; b = t; }
+    for (int i = 0; i < N; i++) c->g[i] = 0;
+    for (int i = a; i <= b; i++) { c->g[i] = p1->g[i]; used[p1->g[i]] = 1; }
+    int pos = 0;
+    for (int i = 0; i < N; i++) {           /* fill the rest in p2's order */
+        if (used[p2->g[i]]) continue;
+        while (c->g[pos]) pos++;
+        c->g[pos] = p2->g[i];
+    }
+}
+void mutate(Ind *a) {
+    if (rf() < PM) { int i = ri(N), j = ri(N), t = a->g[i]; a->g[i] = a->g[j]; a->g[j] = t; }
+    if (rf() < PM) {
+        int i = ri(N), j = ri(N);
+        if (i > j) { int t = i; i = j; j = t; }
+        while (i < j) { int t = a->g[i]; a->g[i++] = a->g[j]; a->g[j--] = t; }
+    }
+}
+int cmp(const void *a, const void *b) {
+    double x = ((Ind*)a)->d, y = ((Ind*)b)->d;
+    return (x > y) - (x < y);
+}
+
+int main(void) {
+    srand(42);
+    for (int i = 0; i <= N; i++) for (int j = 0; j <= N; j++)
+        D[i][j] = hypot(X[i]-X[j], Y[i]-Y[j]);
+
+    static Ind pop[POP], nxt[POP];
+    double hist[GEN];
+    for (int i = 0; i < POP; i++) random_ind(&pop[i]);
+
+    for (int gen = 0; gen < GEN; gen++) {
+        qsort(pop, POP, sizeof(Ind), cmp);
+        hist[gen] = pop[0].d;
+        for (int i = 0; i < ELITE; i++) nxt[i] = pop[i];          /* elitism */
+        for (int i = ELITE; i < POP; i++) {
+            Ind *p1 = &pop[tournament(pop)], *p2 = &pop[tournament(pop)];
+            if (rf() < PC) order_crossover(p1, p2, &nxt[i]); else nxt[i] = *p1;
+            mutate(&nxt[i]);
+            evaluate(&nxt[i]);
+        }
+        memcpy(pop, nxt, sizeof(pop));
+    }
+    qsort(pop, POP, sizeof(Ind), cmp);
+
+    printf("Optimized route : Warehouse");
+    for (int i = 0; i < N; i++) printf(" -> C%d", pop[0].g[i]);
+    printf(" -> Warehouse\nMinimum distance: %.2f\n", pop[0].d);
+    printf("Initial best    : %.2f\n", hist[0]);
+
+    FILE *f = fopen("q23_fitness.csv", "w");
+    fprintf(f, "generation,best_distance,best_fitness\n");
+    for (int g = 0; g < GEN; g++) fprintf(f, "%d,%.4f,%.6f\n", g, hist[g], 1.0/hist[g]);
+    fclose(f);
+    return 0;
+}
+/* Plot:  gnuplot -p -e "set datafile separator ','; set xlabel 'Generation'; set ylabel 'Best distance'; plot 'q23_fitness.csv' every ::1 using 1:2 with lines title 'GA'" */
