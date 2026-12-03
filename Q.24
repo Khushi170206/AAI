@@ -1,0 +1,94 @@
+/* Q24: GA for employee-task assignment (8x8). Chromosome g[i] = task given to employee i
+   (a permutation, so every task is assigned exactly once).
+   Selection: tournament | Crossover: OX | Mutation: swap | Elitism
+   Compile: gcc q24_task_assignment.c -o q24      Run: ./q24 */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define N 8
+#define POP 60
+#define GEN 100
+#define TK 3
+#define PC 0.9
+#define PM 0.3
+#define ELITE 2
+
+int skill[N] = {9, 7, 5, 8, 4, 6, 3, 10};   /* employee skill levels   */
+int req[N]   = {6, 9, 4, 7, 8, 3, 5, 10};   /* task skill requirements */
+int P[N][N];                                 /* productivity matrix     */
+
+typedef struct { int g[N]; int fit; } Ind;
+
+int ri(int n)   { return rand() % n; }
+double rf(void) { return rand() / (RAND_MAX + 1.0); }
+
+/* compatibility: best when skill == requirement; under-skilled hurts more than over-skilled */
+int productivity(int s, int r) { return s >= r ? 10 - (s - r) : 10 - 2 * (r - s); }
+
+void evaluate(Ind *a) { a->fit = 0; for (int i = 0; i < N; i++) a->fit += P[i][a->g[i]]; }
+
+void random_ind(Ind *a) {
+    for (int i = 0; i < N; i++) a->g[i] = i;
+    for (int i = N-1; i > 0; i--) { int j = ri(i+1), t = a->g[i]; a->g[i] = a->g[j]; a->g[j] = t; }
+    evaluate(a);
+}
+int tournament(Ind *p) {                     /* maximise */
+    int b = ri(POP);
+    for (int k = 1; k < TK; k++) { int c = ri(POP); if (p[c].fit > p[b].fit) b = c; }
+    return b;
+}
+void ox(const Ind *p1, const Ind *p2, Ind *c) {
+    int a = ri(N), b = ri(N), used[N] = {0}, pos = 0;
+    if (a > b) { int t = a; a = b; b = t; }
+    for (int i = 0; i < N; i++) c->g[i] = -1;
+    for (int i = a; i <= b; i++) { c->g[i] = p1->g[i]; used[p1->g[i]] = 1; }
+    for (int i = 0; i < N; i++) {
+        if (used[p2->g[i]]) continue;
+        while (c->g[pos] != -1) pos++;
+        c->g[pos] = p2->g[i];
+    }
+}
+void mutate(Ind *a) {
+    if (rf() < PM) { int i = ri(N), j = ri(N), t = a->g[i]; a->g[i] = a->g[j]; a->g[j] = t; }
+}
+int cmp(const void *a, const void *b) { return ((Ind*)b)->fit - ((Ind*)a)->fit; }
+
+/* exact optimum by brute force (8! = 40320) - used only to verify the GA */
+int best_bf = -1;
+void bf(int row, int *used, int sum) {
+    if (row == N) { if (sum > best_bf) best_bf = sum; return; }
+    for (int t = 0; t < N; t++) if (!used[t]) { used[t] = 1; bf(row+1, used, sum + P[row][t]); used[t] = 0; }
+}
+
+int main(void) {
+    srand(7);
+    for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) P[i][j] = productivity(skill[i], req[j]);
+
+    static Ind pop[POP], nxt[POP];
+    for (int i = 0; i < POP; i++) random_ind(&pop[i]);
+
+    for (int gen = 0; gen < GEN; gen++) {
+        qsort(pop, POP, sizeof(Ind), cmp);
+        for (int i = 0; i < ELITE; i++) nxt[i] = pop[i];
+        for (int i = ELITE; i < POP; i++) {
+            Ind *p1 = &pop[tournament(pop)], *p2 = &pop[tournament(pop)];
+            if (rf() < PC) ox(p1, p2, &nxt[i]); else nxt[i] = *p1;
+            mutate(&nxt[i]); evaluate(&nxt[i]);
+        }
+        memcpy(pop, nxt, sizeof(pop));
+    }
+    qsort(pop, POP, sizeof(Ind), cmp);
+
+    printf("Employee(skill) -> Task(req)  Productivity\n");
+    for (int i = 0; i < N; i++) {
+        int t = pop[0].g[i];
+        printf("  E%d (%2d)     ->  T%d (%2d)       %2d\n", i+1, skill[i], t+1, req[t], P[i][t]);
+    }
+    printf("Total productivity (GA)        : %d\n", pop[0].fit);
+
+    int used[N] = {0};
+    bf(0, used, 0);
+    printf("Optimum by brute force (check) : %d\n", best_bf);
+    return 0;
+}
